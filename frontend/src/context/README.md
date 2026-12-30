@@ -9,8 +9,9 @@ React Context providers live here — **only when genuinely needed**.
 
 Current contexts:
 
-- `AuthProvider` / `auth-context.ts` — the signed-in user (a development-only
-  mock for now). Consume it with `useAuth()` from `@/hooks/useAuth`.
+- `AuthProvider` / `auth-context.ts` — signed-in user and session state. Mock
+  mode supports UI work; real mode uses the authentication API. Consume it with
+  `useAuth()` from `@/hooks/useAuth`.
 - `ToastProvider` / `toast-context.ts` — notification toasts. Use `useToast()`;
   they render via `<Toaster>` in the app shell.
 - `LiveUpdatesProvider` / `live-updates-context.ts` — the Server-Sent Events

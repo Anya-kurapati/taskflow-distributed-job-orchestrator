@@ -1,0 +1,73 @@
+#!/bin/bash
+set -euo pipefail
+exec > >(tee -a /var/log/taskflow-bootstrap.log | logger -t taskflow-bootstrap -s 2>/dev/console) 2>&1
+
+dnf install -y docker xfsprogs curl awscli-2
+# Amazon Linux 2023's Docker package does not provide the Compose v2 plugin.
+# Keep this version pinned so bootstrap behavior is repeatable.
+compose_version="v2.32.4"
+compose_sha256="ed1917fb54db184192ea9d0717bcd59e3662ea79db48bff36d3475516c480a6b"
+install -d -m 0755 /usr/local/lib/docker/cli-plugins
+curl --fail --silent --show-error --location \
+  "https://github.com/docker/compose/releases/download/$${compose_version}/docker-compose-linux-x86_64" \
+  --output /tmp/docker-compose
+echo "$${compose_sha256}  /tmp/docker-compose" | sha256sum --check --status
+install -m 0755 /tmp/docker-compose /usr/local/lib/docker/cli-plugins/docker-compose
+rm /tmp/docker-compose
+chmod 0755 /usr/local/lib/docker/cli-plugins/docker-compose
+docker compose version
+systemctl enable --now docker
+usermod -aG docker ec2-user
+
+volume_id="${database_volume_id}"
+device="/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_$${volume_id}"
+for attempt in $(seq 1 180); do
+  [ -e "$device" ] && break
+  sleep 2
+done
+if [ ! -e "$device" ]; then
+  echo "Persistent database volume did not appear; stopping bootstrap" >&2
+  exit 1
+fi
+if ! blkid "$device" >/dev/null 2>&1; then
+  mkfs.xfs "$device"
+fi
+mkdir -p /mnt/taskflow-data
+volume_uuid=$(blkid -s UUID -o value "$device")
+grep -q "$volume_uuid" /etc/fstab || echo "UUID=$volume_uuid /mnt/taskflow-data xfs defaults,nofail 0 2" >> /etc/fstab
+mount /mnt/taskflow-data
+mkdir -p /mnt/taskflow-data/postgres /mnt/taskflow-data/caddy /mnt/taskflow-data/caddy-config
+mkdir -p /opt/taskflow/secrets
+chmod 700 /opt/taskflow /opt/taskflow/secrets
+
+db_password=$(aws ssm get-parameter --region "${aws_region}" --name "${postgres_parameter}" --with-decryption --query Parameter.Value --output text)
+jwt_private=$(aws ssm get-parameter --region "${aws_region}" --name "${jwt_private_parameter}" --with-decryption --query Parameter.Value --output text)
+jwt_public=$(aws ssm get-parameter --region "${aws_region}" --name "${jwt_public_parameter}" --with-decryption --query Parameter.Value --output text)
+printf '%s\n' "$jwt_private" > /opt/taskflow/secrets/jwt-private.pem
+printf '%s\n' "$jwt_public" > /opt/taskflow/secrets/jwt-public.pem
+chmod 600 /opt/taskflow/secrets/*.pem
+
+cat > /opt/taskflow/.env <<TASKFLOW_ENV
+POSTGRES_PASSWORD=$db_password
+AWS_REGION=${aws_region}
+LOG_GROUP_NAME=${log_group_name}
+ECR_REPOSITORY_URI=${ecr_repository_uri}
+IMAGE_TAG=bootstrap
+APP_CORS_ALLOWED_ORIGIN=https://${app_domain}
+API_DOMAIN=${api_domain}
+TASKFLOW_ENV
+chmod 600 /opt/taskflow/.env
+
+echo '${compose_yaml_base64}' | base64 -d > /opt/taskflow/docker-compose.yml
+echo '${deploy_script_base64}' | base64 -d > /opt/taskflow/deploy-backend.sh
+chmod 700 /opt/taskflow/deploy-backend.sh
+cat > /opt/taskflow/Caddyfile <<'CADDYFILE'
+${api_domain} {
+  encode zstd gzip
+  reverse_proxy backend:8080
+}
+CADDYFILE
+
+cd /opt/taskflow
+docker compose pull postgres
+docker compose up -d postgres

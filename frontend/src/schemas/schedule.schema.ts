@@ -7,9 +7,9 @@ import { validateCronExpression } from '@/utils/cron';
 import { createJobTargetSchema, jobPrioritySchema, jobTargetSchema } from './job.schema';
 
 /**
- * Schedule API contract (provisional). A schedule is a job template plus a
- * trigger; each time the trigger fires the backend creates a job from the
- * template. See the README's "API contract" for scheduler semantics.
+ * A schedule is a job template plus a trigger; each time it fires the backend
+ * creates a job from the template. See docs/api/api-contract.md for backend
+ * scheduling semantics and the current mock/backend differences.
  */
 
 const count = z.number().int().nonnegative();

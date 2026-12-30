@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { env } from '@/config/env';
 import { useToast } from '@/hooks/useToast';
+import { useAuth } from '@/hooks/useAuth';
 import { liveEventSchema } from '@/schemas/events.schema';
 import type { LiveStatus } from '@/types/events';
 import { formatDuration } from '@/utils/format';
@@ -26,7 +27,7 @@ const CLOSED = 2; // EventSource.CLOSED
 const MAX_RETRY_DELAY_MS = 30_000;
 
 const defaultFactory: EventSourceFactory | null =
-  typeof EventSource === 'undefined' ? null : (url) => new EventSource(url);
+  typeof EventSource === 'undefined' ? null : (url) => new EventSource(url, { withCredentials: true });
 
 interface LiveUpdatesProviderProps {
   children: ReactNode;
@@ -50,9 +51,10 @@ export function LiveUpdatesProvider({
 }: LiveUpdatesProviderProps) {
   const queryClient = useQueryClient();
   const { notify } = useToast();
+  const { isAuthenticated } = useAuth();
   const notifyRef = useRef(notify);
   const [status, setStatus] = useState<LiveStatus>(
-    createEventSource ? 'connecting' : 'unavailable',
+    createEventSource && isAuthenticated ? 'connecting' : 'unavailable',
   );
 
   useEffect(() => {
@@ -60,7 +62,9 @@ export function LiveUpdatesProvider({
   }, [notify]);
 
   useEffect(() => {
-    if (!createEventSource) return;
+    if (!createEventSource || !isAuthenticated) {
+      return;
+    }
 
     const batch = createBatchedInvalidator(queryClient);
     const url = `${env.apiBaseUrl}/events`;
@@ -134,8 +138,14 @@ export function LiveUpdatesProvider({
       source?.close();
       batch.dispose();
     };
-  }, [createEventSource, queryClient]);
+  }, [createEventSource, isAuthenticated, queryClient]);
 
-  const value = useMemo(() => ({ status }), [status]);
+  const visibleStatus: LiveStatus =
+    !createEventSource || !isAuthenticated
+      ? 'unavailable'
+      : status === 'unavailable'
+        ? 'connecting'
+        : status;
+  const value = useMemo(() => ({ status: visibleStatus }), [visibleStatus]);
   return <LiveUpdatesContext value={value}>{children}</LiveUpdatesContext>;
 }

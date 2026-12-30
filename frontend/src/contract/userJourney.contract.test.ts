@@ -3,11 +3,13 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { env } from '@/config/env';
 import {
   ApiError,
+  apiClient,
   dashboardService,
   jobsService,
   schedulesService,
   taskTypesService,
 } from '@/services/api';
+import { authService } from '@/services/api/auth.service';
 import type { CreateJobRequest, Job, TaskType } from '@/types/job';
 import type { Schedule, ScheduleRequest } from '@/types/schedule';
 
@@ -36,6 +38,7 @@ const state: {
   taskType?: TaskType;
   job?: Job;
   schedule?: Schedule;
+  csrfCookie?: string;
 } = {};
 const createdJobIds: string[] = [];
 
@@ -71,9 +74,48 @@ afterAll(async () => {
     ...createdJobIds.map((id) => jobsService.cancel(id)),
     ...(state.schedule ? [schedulesService.remove(state.schedule.id)] : []),
   ]);
+  authService.setToken(null);
+  delete apiClient.defaults.headers.common.Cookie;
+  delete apiClient.defaults.headers.common['X-XSRF-TOKEN'];
 });
 
 describe(`user journey against ${env.apiBaseUrl}${usingMocks ? ' (mock API)' : ''}`, () => {
+  it('authenticates a disposable contract user against the backend', async () => {
+    if (usingMocks) return;
+
+    const csrfResponse = await fetch(`${env.apiBaseUrl}/auth/csrf`);
+    expect(csrfResponse.status).toBe(200);
+    const csrf = (await csrfResponse.json()) as { token: string };
+    const setCookie = csrfResponse.headers.get('set-cookie');
+    const csrfCookie = setCookie?.split(';', 1)[0];
+    expect(csrf.token).not.toBe('');
+    expect(csrfCookie).toMatch(/^XSRF-TOKEN=/);
+
+    const email = `${runId}@example.test`;
+    const registration = await fetch(`${env.apiBaseUrl}/auth/register`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: csrfCookie!,
+        'X-XSRF-TOKEN': csrf.token,
+      },
+      body: JSON.stringify({
+        name: 'TaskFlow Contract',
+        email,
+        password: `Contract-${Date.now()}-LongPassword!`,
+      }),
+    });
+    expect(registration.status).toBe(201);
+    const session = (await registration.json()) as { accessToken: string; user: { email: string } };
+    expect(session.user.email).toBe(email);
+    expect(session.accessToken).not.toBe('');
+
+    state.csrfCookie = csrfCookie;
+    authService.setToken(session.accessToken);
+    apiClient.defaults.headers.common.Cookie = csrfCookie!;
+    apiClient.defaults.headers.common['X-XSRF-TOKEN'] = csrf.token;
+  });
+
   it('lists the registered task types', async () => {
     const taskTypes = await taskTypesService.list();
     expect(taskTypes.length).toBeGreaterThan(0);
@@ -213,8 +255,10 @@ describe(`user journey against ${env.apiBaseUrl}${usingMocks ? ' (mock API)' : '
     // The mock SSE stream only exists in the browser; against a backend, check
     // the stream opens with the right content type.
     const controller = new AbortController();
+    const headers: Record<string, string> = { Accept: 'text/event-stream' };
+    if (!usingMocks && authService.token()) headers.Authorization = `Bearer ${authService.token()}`;
     const response = await fetch(`${env.apiBaseUrl}/events`, {
-      headers: { Accept: 'text/event-stream' },
+      headers,
       signal: controller.signal,
     });
     try {

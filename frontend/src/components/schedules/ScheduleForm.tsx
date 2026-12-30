@@ -90,6 +90,8 @@ function TriggerFields() {
   } = useFormContext<ScheduleFormValues>();
   const triggerType = useWatch<ScheduleFormValues, 'triggerType'>({ name: 'triggerType' });
   const timezone = useWatch<ScheduleFormValues, 'timezone'>({ name: 'timezone' });
+  const cron = useWatch<ScheduleFormValues, 'cron'>({ name: 'cron' });
+  const selectedPreset = CRON_PRESETS.find((preset) => preset.expression === cron)?.expression ?? '';
   const allTimeZones = useMemo(() => listTimeZones(), []);
   // The browser may report an alias (e.g. Asia/Calcutta) missing from the canonical
   // list; include the current value so the select never silently shows another zone.
@@ -142,7 +144,7 @@ function TriggerFields() {
                   id="cronPreset"
                   className={inputClasses}
                   aria-describedby="cronPreset-hint"
-                  value=""
+                  value={selectedPreset}
                   onChange={(event) => {
                     if (event.target.value) {
                       setValue('cron', event.target.value, {
