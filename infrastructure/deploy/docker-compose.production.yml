@@ -1,0 +1,70 @@
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: taskflow
+      POSTGRES_USER: taskflow_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?SSM postgres password is required}
+      TZ: Asia/Kolkata
+      PGTZ: Asia/Kolkata
+    volumes:
+      - /mnt/taskflow-data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U taskflow_user -d taskflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:?AWS_REGION is required}
+        awslogs-group: ${LOG_GROUP_NAME:?LOG_GROUP_NAME is required}
+        awslogs-stream: postgres
+
+  backend:
+    image: ${ECR_REPOSITORY_URI:?ECR_REPOSITORY_URI is required}:${IMAGE_TAG:?IMAGE_TAG is required}
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:postgresql://postgres:5432/taskflow
+      DB_USERNAME: taskflow_user
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?SSM postgres password is required}
+      APP_CORS_ALLOWED_ORIGIN: ${APP_CORS_ALLOWED_ORIGIN:?frontend origin is required}
+      JWT_PRIVATE_KEY_FILE: /run/secrets/jwt-private.pem
+      JWT_PUBLIC_KEY_FILE: /run/secrets/jwt-public.pem
+      TASKFLOW_WORKER_ENABLED: "true"
+      TASKFLOW_SCHEDULER_ENABLED: "true"
+    volumes:
+      - /opt/taskflow/secrets/jwt-private.pem:/run/secrets/jwt-private.pem:ro
+      - /opt/taskflow/secrets/jwt-public.pem:/run/secrets/jwt-public.pem:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:?AWS_REGION is required}
+        awslogs-group: ${LOG_GROUP_NAME:?LOG_GROUP_NAME is required}
+        awslogs-stream: backend
+
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - /opt/taskflow/Caddyfile:/etc/caddy/Caddyfile:ro
+      - /mnt/taskflow-data/caddy:/data
+      - /mnt/taskflow-data/caddy-config:/config
+    depends_on:
+      - backend
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:?AWS_REGION is required}
+        awslogs-group: ${LOG_GROUP_NAME:?LOG_GROUP_NAME is required}
+        awslogs-stream: caddy

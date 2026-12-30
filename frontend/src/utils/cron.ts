@@ -3,10 +3,10 @@ import { Cron } from 'croner';
 import type { ScheduleTrigger } from '@/types/schedule';
 
 /*
- * Cron and trigger maths, shared by the schedule form (validation + preview)
- * and the mock scheduler so both interpret expressions identically.
+ * Cron and trigger maths used by the schedule form and mock scheduler.
  *
- * Semantics (the backend scheduler must match):
+ * Mock/form semantics. The backend uses Spring's parser; detailed DST and
+ * day-field parity has not yet been verified.
  * - Standard 5-field cron: minute hour day-of-month month day-of-week.
  *   Names (JAN, MON), ranges, lists and steps are allowed; Sunday is 0 or 7.
  * - When both day-of-month and day-of-week are restricted, a day matching

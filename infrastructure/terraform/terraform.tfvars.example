@@ -1,0 +1,10 @@
+aws_region              = "<reviewed-region>"
+domain_name             = "<registered-domain>"
+route53_zone_id         = "<existing-public-hosted-zone-id>"
+github_repository       = "Anya-kurapati/taskflow-distributed-job-orchestrator"
+github_oidc_provider_arn    = ""
+manage_github_oidc_provider = true
+instance_type           = "<selected-after-cost-and-memory-review>"
+database_volume_size_gib = 30
+monthly_budget_usd      = 0 # Replace with the reviewed threshold before planning.
+budget_alert_email      = "<billing-alert-recipient>"

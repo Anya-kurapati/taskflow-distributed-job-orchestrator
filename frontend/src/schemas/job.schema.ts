@@ -11,8 +11,7 @@ import {
 import { pageSchema } from './api.schema';
 
 /**
- * Job API contract (provisional until the backend exists — see the README's
- * "API contract"). Responses are parsed through these schemas so contract
+ * Job API contract. Responses are parsed through these schemas so contract
  * drift is caught at the API boundary rather than deep inside a component.
  */
 
@@ -95,6 +94,7 @@ export const jobExecutionSchema = z.object({
   finishedAt: z.string().nullish(),
   durationMs: count.nullish(),
   workerId: z.string().nullish(),
+  result: jsonObject.nullish(),
   error: jobErrorSchema.nullish(),
 });
 

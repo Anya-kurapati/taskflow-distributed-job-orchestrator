@@ -15,16 +15,10 @@ export function SessionExpired() {
         For your security you've been signed out. Sign in again to continue — nothing you saved has
         been lost.
       </p>
-      {isMockAuth ? (
-        <Button className="mt-6" onClick={signIn}>
-          <LogIn className="size-4" aria-hidden />
-          Sign in again
-        </Button>
-      ) : (
-        <p className="mt-6 text-sm text-slate-500">
-          Sign-in isn't available in this build yet. Reload the page to try again.
-        </p>
-      )}
+      <Button className="mt-6" onClick={signIn}>
+        <LogIn className="size-4" aria-hidden />
+        Sign in again{!isMockAuth && ' to TaskFlow'}
+      </Button>
     </div>
   );
 }

@@ -1,8 +1,9 @@
-import axios, { type AxiosError } from 'axios';
+import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 
 import { env } from '@/config/env';
 import type { ApiErrorBody, ApiErrorKind } from '@/types/api';
 import { getAuthToken, reportUnauthorized } from '@/utils/authEvents';
+import { authService } from './auth.service';
 
 interface ApiErrorOptions {
   kind?: ApiErrorKind;
@@ -119,11 +120,18 @@ export const apiClient = axios.create({
   baseURL: env.apiBaseUrl,
   timeout: env.apiTimeoutMs,
   headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+  withCredentials: true,
 });
 
 apiClient.interceptors.request.use((config) => {
   const token = getAuthToken();
-  if (token) config.headers.Authorization = `Bearer ${token}`;
+  const isAuthEndpoint = config.url?.startsWith('/auth/');
+  if (token && !isAuthEndpoint) config.headers.Authorization = `Bearer ${token}`;
+  const method = config.method?.toLowerCase();
+  if (method && !['get', 'head', 'options'].includes(method) && typeof document !== 'undefined') {
+    const csrf = document.cookie.split('; ').find((cookie) => cookie.startsWith('XSRF-TOKEN='))?.slice('XSRF-TOKEN='.length);
+    if (csrf) config.headers['X-XSRF-TOKEN'] = decodeURIComponent(csrf);
+  }
   return config;
 });
 
@@ -131,7 +139,22 @@ apiClient.interceptors.response.use(
   (response) => response,
   (error: AxiosError<ApiErrorBody | string>) => {
     const apiError = toApiError(error);
-    if (apiError.status === 401) reportUnauthorized();
+    const original = error.config as (InternalAxiosRequestConfig & { _taskflowRetried?: boolean }) | undefined;
+    const authRoute = original?.url?.startsWith('/auth/');
+    if (apiError.status === 401 && original && !authRoute && !original._taskflowRetried) {
+      original._taskflowRetried = true;
+      return authService.refresh()
+        .then(() => apiClient(original))
+        .catch(() => {
+          authService.setToken(null);
+          reportUnauthorized();
+          return Promise.reject(apiError);
+        });
+    }
+    if (apiError.status === 401 && !authRoute) {
+      authService.setToken(null);
+      reportUnauthorized();
+    }
     return Promise.reject(apiError);
   },
 );

@@ -96,6 +96,16 @@ export const createLiveEventsHandler = () =>
  * (development) and the Node server (tests) so both exercise the same contract.
  */
 export const handlers = [
+  // --- Authentication ------------------------------------------------------
+  http.get(apiUrl('/auth/csrf'), () =>
+    HttpResponse.json({ token: 'mock-csrf-token' }, {
+      headers: { 'Set-Cookie': 'XSRF-TOKEN=mock-csrf-token; Path=/; SameSite=Strict' },
+    }),
+  ),
+  // The mock identity has no refresh-cookie session. This lets the API client's
+  // normal 401 recovery path fail cleanly before the UI offers mock sign-in.
+  http.post(apiUrl('/auth/refresh'), () => error(401, 'No mock refresh session')),
+
   // --- Dashboard -----------------------------------------------------------
   http.get(apiUrl('/dashboard/summary'), async () => {
     await delay();

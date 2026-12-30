@@ -112,12 +112,13 @@ inside the shell via `RouteErrorPage`.
   and Sign out.
 - A "Skip to content" link for keyboard users.
 
-## Authentication (mock)
+## Authentication
 
-Real authentication is not implemented yet. In **development builds** `AuthProvider` signs in a
-mock user (`src/context/mockUser.ts`); sign-out/sign-in toggle it locally. **Production builds
-start signed out and never use the mock user.** Components read auth state only through
-`useAuth()`, so swapping in real auth later should not require changes outside `src/context/`.
+The frontend supports real registration/login, an in-memory bearer access token, refresh-cookie
+session restoration, logout and automatic refresh after an expired access token. The real browser
+flow uses the backend's HttpOnly access cookie for native `EventSource` requests. For UI work,
+`.env.development` enables an MSW API and mock user; set both `VITE_ENABLE_API_MOCKS` and
+`VITE_ENABLE_MOCK_AUTH` to `false` in `.env.development.local` to use a running backend.
 
 ## Conventions
 
@@ -147,10 +148,10 @@ a new job from the template. The schedules page lists schedules with their next 
 lets you pause/resume, edit or delete them, and shows upcoming executions across all schedules.
 The form previews the next five runs as you type, in the schedule's timezone and in yours.
 
-Cron semantics live in `src/utils/cron.ts` (backed by [croner](https://github.com/Hexagon/croner),
-pinned to an exact version), which the form and the mock scheduler share. They are tested in
-`src/utils/cron.test.ts`, including DST transitions. The backend scheduler must behave the same
-way:
+The form and mock scheduler use `src/utils/cron.ts` (Croner). The backend uses Spring's cron
+parser and prefixes five-field expressions with seconds set to zero. The common timezone/next-run
+behavior is implemented, but detailed parity for DST gaps/repeated hours and all cron edge cases
+has not been verified yet:
 
 - Standard 5 fields; names, ranges, lists and steps allowed; Sunday is `0` or `7`. When both
   day-of-month and day-of-week are restricted, a day matching **either** runs (classic cron).
@@ -158,8 +159,8 @@ way:
   time skipped by spring-forward runs once, shifted forward; a repeated hour runs once.
 - **No backfill:** after downtime, an overdue schedule fires once, then resumes from the next
   future time.
-- **Overlap policy:** `SKIP` (the default) skips a run while the previous job is still waiting or
-  running and records the run as `SKIPPED`; `ALLOW` creates overlapping jobs.
+- **Overlap policy:** the backend's `SKIP` suppresses a run when an earlier execution is running;
+  `ALLOW` creates overlapping jobs. Waiting-but-not-running work does not currently block a run.
 - One-time schedules become `COMPLETED` after firing. Paused schedules don't fire; resuming
   computes the next run from now. A one-time schedule whose time has passed can't be resumed —
   edit it instead. Deleting a schedule never affects jobs it already created.
@@ -188,8 +189,8 @@ so no WebSockets). `LiveUpdatesProvider` (`src/context/`) handles it:
 ## API contract
 
 Paths are relative to `VITE_API_BASE_URL`. Responses are validated with the Zod schemas in
-`src/schemas/`, so these are the shapes the backend must return. The contract is provisional
-until the backend exists.
+`src/schemas/`. The implemented endpoint list and known limits are documented in
+`../docs/api/api-contract.md`.
 
 | Method & path                              | Returns                                                                            |
 | ------------------------------------------ | ---------------------------------------------------------------------------------- |
@@ -234,11 +235,13 @@ completedAt, lastError`. `type` is the task type, or `http.webhook`.
 **Creating jobs** — `POST /jobs` body: `{ name, description?, priority, target, scheduledAt?,
 timeoutSeconds (1–86400), maxRetries (0–10), retryDelaySeconds (0–3600) }`. A job may only run a
 **registered task type** or call an **HTTP(S) webhook** — never shell commands or arbitrary code.
-The backend must enforce this itself, and must also:
+The backend enforces this itself. Catalog tasks currently run as safe local dry runs, and webhooks:
 
 - reject task types that are not in its registry;
-- block webhook URLs that resolve to internal/private addresses (SSRF protection);
-- store webhook header secrets securely (the UI masks them, but the API returns them as-is today).
+- block webhook URLs that resolve to internal/private/reserved addresses (SSRF protection);
+- reject credential headers until a secret store is configured; resolve and validate DNS once at
+  execution, then pin those exact addresses in the HTTP client's resolver while preserving the
+  original hostname for the Host header and TLS verification. Redirects are disabled.
 
 **Definitions:** `successfulJobs` = `COMPLETED`; `pendingJobs` = `PENDING` + `QUEUED` +
 `SCHEDULED`. Trend buckets count `COMPLETED`/`FAILED` jobs by completion time; the last bucket is
@@ -333,17 +336,19 @@ axe. Colour contrast can't be checked in jsdom; verify it in the browser (e.g. L
 
 ## Backend integration (Spring Boot)
 
-The frontend is ready to switch from mocks to the real API; no code changes are expected.
+The frontend uses the real API service layer when mocks are disabled. The contract journey
+also covers registration, CSRF, authenticated API calls and the authenticated event stream.
 
-1. Implement the endpoints in [API contract](#api-contract) under `/api/v1` (the reference behaviour
-   is in `src/mocks/` — `db.ts`, `schedules.ts`, `handlers.ts`).
-2. Start the backend on port 8080 (or set `API_PROXY_TARGET`), then create
+1. Start the backend on port 8080 (or set `API_PROXY_TARGET`), then create
    `.env.development.local` with `VITE_ENABLE_API_MOCKS=false` and restart `npm run dev`.
-3. Run the journey check: `CONTRACT_API_URL=http://localhost:8080/api/v1 npm run test:contract`
+2. Run the service-layer journey check: `CONTRACT_API_URL=http://localhost:8080/api/v1 npm run test:contract`
    (add `CONTRACT_WAIT_FOR_COMPLETION=true` once workers run jobs). Every response is validated
    against the frontend's schemas, so any contract mismatch fails with the offending field.
-4. Walk the journey in the browser: dashboard → create job → watch it run live → retry/cancel →
+3. Run the browser walkthrough: register or log in → dashboard → create job → watch it run live → retry/cancel →
    create, pause and edit a schedule.
+
+The live contract test creates a disposable account and job records that cannot be deleted through
+the API. Point it at an isolated development database; the mock contract command writes no backend data.
 
 Spring Boot specifics that keep the contract intact:
 

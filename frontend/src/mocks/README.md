@@ -6,14 +6,15 @@ A mock implementation of the TaskFlow REST API built with
 Nothing here is imported by application code.
 
 - **Development:** enabled when `VITE_ENABLE_API_MOCKS=true` (the default in
-  `.env.development`). Set it to `false` once the backend is running. Production
+  `.env.development`). Set both API mocks and mock auth to `false` to exercise
+  the real backend. Production
   builds never load the mocks.
 - **Tests:** `src/test/setup.ts` runs the same handlers in Node, so tests exercise
   the API contract end to end. Override a handler per test with `server.use(...)`.
 
 | File            | Purpose                                                                       |
 | --------------- | ----------------------------------------------------------------------------- |
-| `handlers.ts`   | Endpoint definitions — the API contract the backend must implement            |
+| `handlers.ts`   | Mock endpoint definitions and fixtures mirrored by the backend API            |
 | `db.ts`         | Seeded in-memory store (jobs, executions, schedules) + dashboard aggregations |
 | `schedules.ts`  | Reference scheduler: firing, overlap policy, no-backfill, pause/resume rules  |
 | `events.ts`     | Event bus behind the `GET /events` SSE stream                                 |

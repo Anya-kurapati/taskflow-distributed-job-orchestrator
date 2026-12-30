@@ -36,14 +36,10 @@ export function UserMenu() {
   }, [open]);
 
   if (!user) {
-    return isMockAuth ? (
-      <Button variant="secondary" onClick={signIn}>
-        <LogIn className="size-4" aria-hidden />
-        Sign in as dev user
-      </Button>
-    ) : (
-      <span className="text-sm text-slate-500">Guest</span>
-    );
+    return <Button variant="secondary" onClick={signIn}>
+      <LogIn className="size-4" aria-hidden />
+      {isMockAuth ? 'Sign in as dev user' : 'Sign in'}
+    </Button>;
   }
 
   const close = () => setOpen(false);

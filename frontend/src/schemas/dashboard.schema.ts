@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { TREND_RANGES } from '@/constants/dashboard';
 
 /**
- * Dashboard API contract (provisional — mirrors docs/api-contract in the README).
+ * Dashboard API response contract (see docs/api/api-contract.md).
  * All metrics are computed server-side; the frontend only displays them.
  */
 const count = z.number().int().nonnegative();
